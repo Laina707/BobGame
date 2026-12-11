@@ -6,9 +6,7 @@ if (tg) {
 
 let memory = JSON.parse(localStorage.getItem('sb_memory')) || {
   playerName: (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user.first_name : null,
-  favFood: null,
-  newWord: null,
-  wordMeaning: null
+  favFood: null
 };
 
 let stats = { hunger: 80, happy: 90 };
@@ -22,10 +20,30 @@ function saveMemory() {
 function updateUI() {
   document.getElementById('hunger').innerText = stats.hunger;
   document.getElementById('happy').innerText = stats.happy;
-  let count = Object.values(memory).filter(function(v) { return v !== null; }).length;
-  document.getElementById('words-count').innerText = count;
+  let baseCount = Object.values(memory).filter(function(v) { return v !== null; }).length;
+  let totalWords = baseCount + (typeof vocab !== 'undefined' ? vocab.length : 0);
+  document.getElementById('words-count').innerText = totalWords;
 }
 
+// Запустить обучение новому слову (кнопка "Учить слово")
+function askNewWord() {
+  const inputArea = document.getElementById('input-area');
+  const userInput = document.getElementById('user-input');
+  userInput.value = "";
+  pendingWord = null;
+  currentQuestionKey = 'newWord';
+
+  const prompts = [
+    "Ура! Я достал свой блокнотик! Напиши любое новое слово:",
+    "Какое крутое слово с суши ты мне сегодня расскажешь?",
+    "Я готов учить! Напиши слово, а потом объясни, что оно значит:"
+  ];
+  speak(prompts[Math.floor(Math.random() * prompts.length)]);
+  inputArea.classList.add('active');
+  userInput.focus();
+}
+
+// Обычный разговор (кнопка "Поболтать")
 function startDialogue() {
   const inputArea = document.getElementById('input-area');
   const userInput = document.getElementById('user-input');
@@ -47,32 +65,9 @@ function startDialogue() {
     return;
   }
 
-  if (!memory.newWord) {
-    currentQuestionKey = 'newWord';
-    speak("Научи меня какому-нибудь крутому слову с суши! Напиши одно слово:");
-    inputArea.classList.add('active');
-    userInput.focus();
-    return;
-  }
-
-  if (memory.newWord && !memory.wordMeaning) {
-    currentQuestionKey = 'wordMeaning';
-    speak("«" + memory.newWord + "» — звучит здорово! А что это значит?");
-    inputArea.classList.add('active');
-    userInput.focus();
-    return;
-  }
-
   inputArea.classList.remove('active');
-  const phrases = [
-    "Бахахаха! " + memory.playerName + ", ты лучший друг во всём Бикини Боттом!",
-    "Интересно, а Мистер Крабс разрешит мне приготовить «" + memory.favFood + "» в Красти Краб?",
-    "Сегодня я рассказал Патрику слово «" + memory.newWord + "»! Сказал ему, что это «" + memory.wordMeaning + "»!",
-    "Гэри сказал «Мяу», а я ответил ему: «" + memory.newWord + "»!",
-    memory.playerName + ", давай поймаем медузу и угостим её блюдом «" + memory.favFood + "»!"
-  ];
-  const randomPhrase = phrases[Math.floor(Math.random() * phrases.length)];
-  speak(randomPhrase);
+  const story = generateSmartStory(memory.playerName, memory.favFood);
+  speak(story);
   stats.happy = Math.min(100, stats.happy + 5);
   updateUI();
 }
@@ -81,26 +76,35 @@ function submitAnswer() {
   const val = document.getElementById('user-input').value.trim();
   if (!val) return;
 
-  document.getElementById('input-area').classList.remove('active');
+  const inputArea = document.getElementById('input-area');
+  const userInput = document.getElementById('user-input');
+  userInput.value = "";
 
   if (currentQuestionKey === 'playerName') {
     memory.playerName = val;
+    inputArea.classList.remove('active');
+    currentQuestionKey = null;
     speak("Приятно познакомиться, " + val + "! Я запомнил твоё имя!");
+    saveMemory();
   } else if (currentQuestionKey === 'favFood') {
     memory.favFood = val.toLowerCase();
+    inputArea.classList.remove('active');
+    currentQuestionKey = null;
     speak("Ммм, " + memory.favFood + "! Надо попросить Сквидварда попробовать это!");
-  } else if (currentQuestionKey === 'newWord') {
-    memory.newWord = val;
     saveMemory();
-    setTimeout(function() { startDialogue(); }, 2000);
-    return;
+  } else if (currentQuestionKey === 'newWord') {
+    pendingWord = val;
+    currentQuestionKey = 'wordMeaning';
+    speak("«" + pendingWord + "» — звучит здорово! А что это значит?");
+    userInput.focus();
   } else if (currentQuestionKey === 'wordMeaning') {
-    memory.wordMeaning = val.toLowerCase();
-    speak("Записал в свой блокнотик! Теперь я знаю, что «" + memory.newWord + "» — это " + memory.wordMeaning + "!");
+    vocab.push({ word: pendingWord, meaning: val.toLowerCase() });
+    saveVocab();
+    inputArea.classList.remove('active');
+    speak("Записал в блокнотик! Теперь я знаю «" + pendingWord + "» (" + val.toLowerCase() + ")!");
+    pendingWord = null;
+    currentQuestionKey = null;
   }
-
-  currentQuestionKey = null;
-  saveMemory();
 }
 
 document.getElementById('user-input').addEventListener('keypress', function(e) {
@@ -124,12 +128,14 @@ function petSpongeBob() {
 
 function resetMemory() {
   localStorage.removeItem('sb_memory');
-  memory = { playerName: null, favFood: null, newWord: null, wordMeaning: null };
+  localStorage.removeItem('sb_vocab');
+  memory = { playerName: null, favFood: null };
+  vocab = [];
   updateUI();
-  speak("Ой! Я всё забыл! Давай знакомиться заново!");
+  speak("Ой! Мой блокнотик стал пустым! Давай учить слова заново!");
 }
 
 updateUI();
 if (memory.playerName) {
-  speak("С возвращением, " + memory.playerName + "! Я так рад тебя видеть!");
+  speak("С возвращением, " + memory.playerName + "! Я выучил уже " + vocab.length + " слов!");
 }

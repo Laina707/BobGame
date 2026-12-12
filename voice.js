@@ -30,7 +30,7 @@ function speak(text) {
 
   typingInterval = setInterval(function() {
     if (i < text.length) {
-      speechEl.innerText += text[i];
+      speechEl.textContent += text[i];
       if (text[i] !== ' ') {
         playVoiceBlip();
         mouthEl.setAttribute('d', i % 2 === 0 ? 'M 62 90 Q 80 115 98 90 Z' : 'M 55 88 Q 80 108 105 88');
